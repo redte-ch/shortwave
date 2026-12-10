@@ -1,0 +1,18 @@
+{application, shortwave, [
+    {description, "A local hub where agents tune into channels and message each other"},
+    {vsn, "0.1.0"},
+    {registered, [shortwave_sup]},
+    {mod, {shortwave_app, []}},
+    {applications, [
+        kernel,
+        stdlib
+    ]},
+    {env, [
+        {port, 7373},
+        {ttl_ms, 600000},
+        {cap, 100}
+    ]},
+    {modules, []},
+    {licenses, ["MIT"]},
+    {links, []}
+]}.
