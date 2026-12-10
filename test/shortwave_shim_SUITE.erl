@@ -5,14 +5,16 @@
 -export([all/0, init_per_testcase/2, end_per_testcase/2]).
 -export([initialize_announces_shortwave/1,
          tools_list_offers_the_hub_ops/1,
-         the_shim_joins_as_a_citizen/1]).
+         the_shim_joins_as_a_citizen/1,
+         two_shims_exchange_a_request_and_a_reply/1]).
 
 -define(PORT, 7375).
 
 all() ->
     [initialize_announces_shortwave,
      tools_list_offers_the_hub_ops,
-     the_shim_joins_as_a_citizen].
+     the_shim_joins_as_a_citizen,
+     two_shims_exchange_a_request_and_a_reply].
 
 init_per_testcase(_Case, Config) ->
     _ = application:load(shortwave),
@@ -61,6 +63,22 @@ the_shim_joins_as_a_citizen(_Config) ->
     #{<<"ok">> := true} = text(tool(Shim, 1, tune, #{channel => <<"ops">>})),
     #{<<"ok">> := true, <<"agents">> := [Name]} = text(tool(Shim, 2, who, #{channel => <<"ops">>})),
     ?assertMatch({match, _}, re:run(Name, <<"^citizen#[0-9]+$">>)).
+
+two_shims_exchange_a_request_and_a_reply(_Config) ->
+    Alpha = ready(),
+    Beta = ready(),
+    #{<<"ok">> := true} = text(tool(Alpha, 1, tune, #{channel => <<"ops">>})),
+    #{<<"agents">> := [AlphaName]} = text(tool(Alpha, 2, who, #{channel => <<"ops">>})),
+    #{<<"ok">> := true} = text(tool(Beta, 1, tune, #{channel => <<"ops">>})),
+    #{<<"ok">> := true, <<"id">> := RequestId} =
+        text(tool(Alpha, 3, send, #{channel => <<"ops">>, type => request, body => <<"ping">>})),
+    #{<<"messages">> := [#{<<"id">> := RequestId, <<"from">> := AlphaName, <<"body">> := <<"ping">>}]} =
+        text(tool(Beta, 2, inbox, #{})),
+    #{<<"ok">> := true, <<"id">> := ReplyId} =
+        text(tool(Beta, 3, send, #{to => AlphaName, type => reply, re => RequestId, body => <<"pong">>})),
+    #{<<"messages">> := [Reply]} = text(tool(Alpha, 4, inbox, #{})),
+    ?assertMatch(#{<<"id">> := ReplyId, <<"type">> := <<"reply">>, <<"re">> := RequestId, <<"body">> := <<"pong">>},
+                 Reply).
 
 shim() ->
     Ebin = filename:dirname(code:which(shortwave_app)),
