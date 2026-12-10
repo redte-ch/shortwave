@@ -1,0 +1,79 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha256: ${{ steps.build.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - id: version
+        run: |
+          vsn=$(erl -noshell -eval '{ok, [{application, _, P}]} = file:consult("src/shortwave.app.src"), io:put_chars(proplists:get_value(vsn, P)), halt().')
+          if [ "v$vsn" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match vsn $vsn in src/shortwave.app.src"
+            exit 1
+          fi
+          echo "version=$vsn" >> "$GITHUB_OUTPUT"
+      - run: rebar3 ct
+      - id: build
+        run: |
+          rebar3 escriptize
+          cp _build/default/bin/shortwave shortwave
+          sha256sum shortwave > shortwave.sha256
+          echo "sha256=$(cut -d ' ' -f 1 shortwave.sha256)" >> "$GITHUB_OUTPUT"
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" shortwave shortwave.sha256 --title "$GITHUB_REF_NAME" --generate-notes
+
+  homebrew:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: redte-ch/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      - env:
+          VERSION: ${{ needs.release.outputs.version }}
+          SHA256: ${{ needs.release.outputs.sha256 }}
+        run: |
+          mkdir -p Formula
+          cat > Formula/shortwave.rb <<RUBY
+          class Shortwave < Formula
+            desc "Local hub where coding agents tune into channels and message each other"
+            homepage "https://github.com/redte-ch/shortwave#readme"
+            url "https://github.com/redte-ch/shortwave/releases/download/v${VERSION}/shortwave"
+            version "${VERSION}"
+            sha256 "${SHA256}"
+            license "MIT"
+
+            depends_on "erlang"
+
+            def install
+              bin.install "shortwave"
+            end
+
+            test do
+              assert_match "usage", shell_output("#{bin}/shortwave 2>&1", 1)
+            end
+          end
+          RUBY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/shortwave.rb
+          git commit -m "shortwave ${VERSION}"
+          git push
