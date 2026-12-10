@@ -143,6 +143,7 @@ open:
 | `name_taken` | another live connection holds the name |
 | `unknown_agent` | `send` with a `to` nobody holds |
 | `mailbox_full` | `send` with a `to` whose mailbox is at its cap |
+| `missing_type`, `missing_body` | a `send` without `type` or `body` |
 | `missing_re` | a `reply` without `re` |
 | `bad_json` | the line is not JSON |
 | `unknown_op` | anything else |
