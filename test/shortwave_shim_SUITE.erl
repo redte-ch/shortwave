@@ -8,7 +8,8 @@
          the_shim_joins_as_a_citizen/1,
          two_shims_exchange_a_request_and_a_reply/1,
          a_hub_error_is_a_tool_error/1,
-         an_unknown_tool_is_a_protocol_error/1]).
+         an_unknown_tool_is_a_protocol_error/1,
+         a_call_with_no_hub_reports_hub_down/1]).
 
 -define(PORT, 7375).
 
@@ -18,7 +19,8 @@ all() ->
      the_shim_joins_as_a_citizen,
      two_shims_exchange_a_request_and_a_reply,
      a_hub_error_is_a_tool_error,
-     an_unknown_tool_is_a_protocol_error].
+     an_unknown_tool_is_a_protocol_error,
+     a_call_with_no_hub_reports_hub_down].
 
 init_per_testcase(_Case, Config) ->
     _ = application:load(shortwave),
@@ -93,11 +95,23 @@ an_unknown_tool_is_a_protocol_error(_Config) ->
     #{<<"error">> := Error} = rpc(ready(), 1, <<"tools/call">>, #{name => dance, arguments => #{}}),
     ?assertEqual(-32602, maps:get(<<"code">>, Error)).
 
+a_call_with_no_hub_reports_hub_down(_Config) ->
+    Shim = shim(7399),
+    #{<<"result">> := _} = rpc(Shim, 0, <<"initialize">>, #{protocolVersion => <<"2025-11-25">>,
+                                                          capabilities => #{},
+                                                          clientInfo => #{name => <<"test">>, version => <<"0">>}}),
+    Result = tool(Shim, 1, who, #{channel => <<"ops">>}),
+    ?assertEqual(true, maps:get(<<"isError">>, Result, false)),
+    ?assertEqual(#{<<"ok">> => false, <<"error">> => <<"hub_down">>}, text(Result)).
+
 shim() ->
+    shim(?PORT).
+
+shim(HubPort) ->
     Ebin = filename:dirname(code:which(shortwave_app)),
     open_port({spawn_executable, os:find_executable("erl")},
               [{args, ["-noshell", "-pa", Ebin, "-eval", "shortwave_shim:main()"]},
-               {env, [{"SHORTWAVE_PORT", integer_to_list(?PORT)}]},
+               {env, [{"SHORTWAVE_PORT", integer_to_list(HubPort)}]},
                {line, 1 bsl 20}, binary, use_stdio, exit_status]).
 
 rpc(Shim, Id, Method, Params) ->
