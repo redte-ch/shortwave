@@ -47,7 +47,7 @@ hub_down() ->
     tool_result(#{<<"ok">> => false, <<"error">> => <<"hub_down">>}).
 
 tool_result(Response) ->
-    {result, #{content => [#{type => text, text => unicode:characters_to_binary(json:format(Response))}],
+    {result, #{content => [#{type => text, text => string:trim(unicode:characters_to_binary(json:format(Response)), trailing)}],
                isError => maps:get(<<"ok">>, Response) =:= false}}.
 
 handle(Message) when not is_map_key(<<"id">>, Message) ->
