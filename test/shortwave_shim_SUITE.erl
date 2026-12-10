@@ -1,0 +1,46 @@
+-module(shortwave_shim_SUITE).
+
+-include_lib("stdlib/include/assert.hrl").
+
+-export([all/0, init_per_testcase/2, end_per_testcase/2]).
+-export([initialize_announces_shortwave/1]).
+
+-define(PORT, 7375).
+
+all() ->
+    [initialize_announces_shortwave].
+
+init_per_testcase(_Case, Config) ->
+    _ = application:load(shortwave),
+    ok = application:set_env(shortwave, port, ?PORT),
+    {ok, _} = application:ensure_all_started(shortwave),
+    Config.
+
+end_per_testcase(_Case, _Config) ->
+    ok = application:stop(shortwave),
+    ok = application:unload(shortwave).
+
+initialize_announces_shortwave(_Config) ->
+    Shim = shim(),
+    #{<<"result">> := Result} = rpc(Shim, 1, <<"initialize">>, #{protocolVersion => <<"2025-11-25">>,
+                                                               capabilities => #{},
+                                                               clientInfo => #{name => <<"test">>, version => <<"0">>}}),
+    ?assertMatch(#{<<"protocolVersion">> := <<"2025-11-25">>,
+                   <<"capabilities">> := #{<<"tools">> := #{}},
+                   <<"serverInfo">> := #{<<"name">> := <<"shortwave">>}},
+                 Result).
+
+shim() ->
+    Ebin = filename:dirname(code:which(shortwave_app)),
+    open_port({spawn_executable, os:find_executable("erl")},
+              [{args, ["-noshell", "-pa", Ebin, "-eval", "shortwave_shim:main()"]},
+               {env, [{"SHORTWAVE_PORT", integer_to_list(?PORT)}]},
+               {line, 1 bsl 20}, binary, use_stdio, exit_status]).
+
+rpc(Shim, Id, Method, Params) ->
+    true = port_command(Shim, [json:encode(#{jsonrpc => <<"2.0">>, id => Id, method => Method, params => Params}), $\n]),
+    receive
+        {Shim, {data, {eol, Line}}} -> json:decode(Line)
+    after 5000 ->
+        error(no_answer)
+    end.
