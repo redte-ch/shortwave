@@ -12,7 +12,9 @@
          a_call_with_no_hub_reports_hub_down/1,
          a_hub_that_goes_away_reports_hub_down_then_recovers/1,
          tool_results_are_pretty_json/1,
-         initialize_declares_the_channel/1]).
+         initialize_declares_the_channel/1,
+         a_new_message_rings_the_doorbell_and_stays_in_the_inbox/1,
+         a_direct_message_rings_the_doorbell_too/1]).
 
 -define(PORT, 7375).
 
@@ -26,7 +28,9 @@ all() ->
      a_call_with_no_hub_reports_hub_down,
      a_hub_that_goes_away_reports_hub_down_then_recovers,
      tool_results_are_pretty_json,
-     initialize_declares_the_channel].
+     initialize_declares_the_channel,
+     a_new_message_rings_the_doorbell_and_stays_in_the_inbox,
+     a_direct_message_rings_the_doorbell_too].
 
 init_per_testcase(_Case, Config) ->
     _ = application:load(shortwave),
@@ -130,6 +134,50 @@ initialize_declares_the_channel(_Config) ->
                    <<"instructions">> := <<_, _/binary>>},
                  Result).
 
+notification(Shim) ->
+    receive
+        {Shim, {data, {eol, Line}}} -> json:decode(Line)
+    after 2000 ->
+        error(no_notification)
+    end.
+
+a_new_message_rings_the_doorbell_and_stays_in_the_inbox(_Config) ->
+    Alpha = ready(),
+    #{<<"ok">> := true} = text(tool(Alpha, 1, tune, #{channel => <<"ops">>})),
+    #{<<"agents">> := [AlphaName]} = text(tool(Alpha, 2, who, #{channel => <<"ops">>})),
+    Beta = ready(),
+    #{<<"ok">> := true} = text(tool(Beta, 1, tune, #{channel => <<"ops">>})),
+    #{<<"agents">> := Agents} = text(tool(Beta, 2, who, #{channel => <<"ops">>})),
+    [BetaName] = Agents -- [AlphaName],
+    #{<<"ok">> := true, <<"id">> := Id} =
+        text(tool(Beta, 3, send, #{channel => <<"ops">>, type => request, body => <<"ping">>})),
+    ?assertEqual(#{<<"jsonrpc">> => <<"2.0">>,
+                   <<"method">> => <<"notifications/claude/channel">>,
+                   <<"params">> => #{<<"content">> => <<"New request from ", BetaName/binary, " on ops (id ", Id/binary,
+                                                       "). Call the inbox tool to read it.">>,
+                                     <<"meta">> => #{<<"from">> => BetaName, <<"type">> => <<"request">>,
+                                                     <<"id">> => Id, <<"channel">> => <<"ops">>}}},
+                 notification(Alpha)),
+    #{<<"messages">> := [#{<<"id">> := Id}]} = text(tool(Alpha, 3, inbox, #{})).
+
+a_direct_message_rings_the_doorbell_too(_Config) ->
+    Alpha = ready(),
+    #{<<"ok">> := true} = text(tool(Alpha, 1, tune, #{channel => <<"ops">>})),
+    #{<<"agents">> := [AlphaName]} = text(tool(Alpha, 2, who, #{channel => <<"ops">>})),
+    Beta = ready(),
+    #{<<"ok">> := true} = text(tool(Beta, 1, tune, #{channel => <<"ops">>})),
+    #{<<"agents">> := Agents} = text(tool(Beta, 2, who, #{channel => <<"ops">>})),
+    [BetaName] = Agents -- [AlphaName],
+    #{<<"ok">> := true, <<"id">> := Id} =
+        text(tool(Beta, 3, send, #{to => AlphaName, type => request, body => <<"ping">>})),
+    ?assertEqual(#{<<"jsonrpc">> => <<"2.0">>,
+                   <<"method">> => <<"notifications/claude/channel">>,
+                   <<"params">> => #{<<"content">> => <<"New request from ", BetaName/binary, " to you (id ", Id/binary,
+                                                       "). Call the inbox tool to read it.">>,
+                                     <<"meta">> => #{<<"from">> => BetaName, <<"type">> => <<"request">>,
+                                                     <<"id">> => Id, <<"to">> => AlphaName}}},
+                 notification(Alpha)).
+
 shim() ->
     shim(?PORT).
 
@@ -142,8 +190,15 @@ shim(HubPort) ->
 
 rpc(Shim, Id, Method, Params) ->
     true = port_command(Shim, [json:encode(#{jsonrpc => <<"2.0">>, id => Id, method => Method, params => Params}), $\n]),
+    response(Shim, Id).
+
+response(Shim, Id) ->
     receive
-        {Shim, {data, {eol, Line}}} -> json:decode(Line)
+        {Shim, {data, {eol, Line}}} ->
+            case json:decode(Line) of
+                #{<<"id">> := Id} = Response -> Response;
+                #{<<"method">> := _} -> response(Shim, Id)
+            end
     after 5000 ->
         error(no_answer)
     end.

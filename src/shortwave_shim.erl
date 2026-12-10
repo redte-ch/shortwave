@@ -11,17 +11,33 @@ main() ->
     ok = logger:remove_handler(default),
     ok = logger:add_handler(default, logger_std_h, #{config => #{type => standard_error}}),
     ok = io:setopts(standard_io, [binary]),
+    Main = self(),
+    _ = spawn_link(fun() -> read_stdin(Main) end),
     loop(#{hub => undefined}).
 
-loop(State) ->
+read_stdin(Main) ->
     case io:get_line(standard_io, "") of
         eof ->
-            halt(0);
+            Main ! stdin_closed;
         Line ->
+            Main ! {stdin, Line},
+            read_stdin(Main)
+    end.
+
+loop(State = #{hub := Hub}) ->
+    receive
+        {stdin, Line} ->
             Message = json:decode(string:trim(Line)),
             {Reply, State1} = handle(Message, State),
             reply(Message, Reply),
-            loop(State1)
+            loop(State1);
+        {tcp, Hub, Line} ->
+            ring(json:decode(string:trim(Line))),
+            loop(State);
+        {tcp_closed, Hub} ->
+            loop(State#{hub := undefined});
+        stdin_closed ->
+            halt(0)
     end.
 
 handle(#{<<"method">> := <<"tools/call">>, <<"params">> := #{<<"name">> := Name} = Params}, State) ->
@@ -82,9 +98,10 @@ tool(Name, Description, Properties, Required) ->
 
 hub(#{hub := undefined}) ->
     Port = list_to_integer(os:getenv("SHORTWAVE_PORT", "7373")),
-    case gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {packet, line}, {active, false}]) of
+    case gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {packet, line}, {active, true}]) of
         {ok, Hub} ->
             {ok, #{<<"ok">> := true}} = call(Hub, #{op => hello, name => iolist_to_binary(["citizen#", os:getpid()])}),
+            {ok, #{<<"ok">> := true}} = call(Hub, #{op => subscribe}),
             {ok, Hub};
         {error, _Reason} ->
             down
@@ -93,13 +110,36 @@ hub(#{hub := Hub}) ->
     {ok, Hub}.
 
 call(Hub, Request) ->
-    maybe
-        ok ?= gen_tcp:send(Hub, [json:encode(Request), $\n]),
-        {ok, Line} ?= gen_tcp:recv(Hub, 0),
-        {ok, json:decode(string:trim(Line))}
-    else
+    case gen_tcp:send(Hub, [json:encode(Request), $\n]) of
+        ok -> answer(Hub);
         {error, _Reason} -> down
     end.
+
+answer(Hub) ->
+    receive
+        {tcp, Hub, Line} ->
+            case json:decode(string:trim(Line)) of
+                #{<<"event">> := _} = Event ->
+                    ring(Event),
+                    answer(Hub);
+                Response ->
+                    {ok, Response}
+            end;
+        {tcp_closed, Hub} ->
+            down
+    end.
+
+ring(#{<<"event">> := <<"message">>, <<"message">> := Message}) ->
+    #{<<"from">> := From, <<"type">> := Type, <<"id">> := Id} = Message,
+    Where = case Message of
+                #{<<"channel">> := Channel} -> <<" on ", Channel/binary>>;
+                #{} -> <<" to you">>
+            end,
+    Content = <<"New ", Type/binary, " from ", From/binary, Where/binary, " (id ", Id/binary,
+                "). Call the inbox tool to read it.">>,
+    Meta = maps:with([<<"from">>, <<"type">>, <<"id">>, <<"channel">>, <<"to">>, <<"re">>], Message),
+    io:put_chars(standard_io, [json:encode(#{jsonrpc => <<"2.0">>, method => <<"notifications/claude/channel">>,
+                                             params => #{content => Content, meta => Meta}}), $\n]).
 
 reply(_Message, noreply) ->
     ok;
