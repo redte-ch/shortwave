@@ -32,11 +32,19 @@ handle(Message, State) ->
 call_tool(Name, Params, State) ->
     case hub(State) of
         {ok, Hub} ->
-            Response = call(Hub, (maps:get(<<"arguments">>, Params, #{}))#{<<"op">> => Name}),
-            {tool_result(Response), State#{hub := Hub}};
+            case call(Hub, (maps:get(<<"arguments">>, Params, #{}))#{<<"op">> => Name}) of
+                {ok, Response} ->
+                    {tool_result(Response), State#{hub := Hub}};
+                down ->
+                    ok = gen_tcp:close(Hub),
+                    {hub_down(), State#{hub := undefined}}
+            end;
         down ->
-            {tool_result(#{<<"ok">> => false, <<"error">> => <<"hub_down">>}), State}
+            {hub_down(), State}
     end.
+
+hub_down() ->
+    tool_result(#{<<"ok">> => false, <<"error">> => <<"hub_down">>}).
 
 tool_result(Response) ->
     {result, #{content => [#{type => text, text => unicode:characters_to_binary(json:format(Response))}],
@@ -72,7 +80,7 @@ hub(#{hub := undefined}) ->
     Port = list_to_integer(os:getenv("SHORTWAVE_PORT", "7373")),
     case gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {packet, line}, {active, false}]) of
         {ok, Hub} ->
-            #{<<"ok">> := true} = call(Hub, #{op => hello, name => iolist_to_binary(["citizen#", os:getpid()])}),
+            {ok, #{<<"ok">> := true}} = call(Hub, #{op => hello, name => iolist_to_binary(["citizen#", os:getpid()])}),
             {ok, Hub};
         {error, _Reason} ->
             down
@@ -81,9 +89,13 @@ hub(#{hub := Hub}) ->
     {ok, Hub}.
 
 call(Hub, Request) ->
-    ok = gen_tcp:send(Hub, [json:encode(Request), $\n]),
-    {ok, Line} = gen_tcp:recv(Hub, 0),
-    json:decode(string:trim(Line)).
+    maybe
+        ok ?= gen_tcp:send(Hub, [json:encode(Request), $\n]),
+        {ok, Line} ?= gen_tcp:recv(Hub, 0),
+        {ok, json:decode(string:trim(Line))}
+    else
+        {error, _Reason} -> down
+    end.
 
 reply(_Message, noreply) ->
     ok;

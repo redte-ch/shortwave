@@ -9,7 +9,8 @@
          two_shims_exchange_a_request_and_a_reply/1,
          a_hub_error_is_a_tool_error/1,
          an_unknown_tool_is_a_protocol_error/1,
-         a_call_with_no_hub_reports_hub_down/1]).
+         a_call_with_no_hub_reports_hub_down/1,
+         a_hub_that_goes_away_reports_hub_down_then_recovers/1]).
 
 -define(PORT, 7375).
 
@@ -20,7 +21,8 @@ all() ->
      two_shims_exchange_a_request_and_a_reply,
      a_hub_error_is_a_tool_error,
      an_unknown_tool_is_a_protocol_error,
-     a_call_with_no_hub_reports_hub_down].
+     a_call_with_no_hub_reports_hub_down,
+     a_hub_that_goes_away_reports_hub_down_then_recovers].
 
 init_per_testcase(_Case, Config) ->
     _ = application:load(shortwave),
@@ -103,6 +105,14 @@ a_call_with_no_hub_reports_hub_down(_Config) ->
     Result = tool(Shim, 1, who, #{channel => <<"ops">>}),
     ?assertEqual(true, maps:get(<<"isError">>, Result, false)),
     ?assertEqual(#{<<"ok">> => false, <<"error">> => <<"hub_down">>}, text(Result)).
+
+a_hub_that_goes_away_reports_hub_down_then_recovers(_Config) ->
+    Shim = ready(),
+    #{<<"ok">> := true} = text(tool(Shim, 1, who, #{channel => <<"ops">>})),
+    ok = application:stop(shortwave),
+    ?assertEqual(#{<<"ok">> => false, <<"error">> => <<"hub_down">>}, text(tool(Shim, 2, who, #{channel => <<"ops">>}))),
+    {ok, _} = application:ensure_all_started(shortwave),
+    ?assertEqual(#{<<"ok">> => true, <<"agents">> => []}, text(tool(Shim, 3, who, #{channel => <<"ops">>}))).
 
 shim() ->
     shim(?PORT).
