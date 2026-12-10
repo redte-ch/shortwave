@@ -7,7 +7,9 @@ start_link() ->
 
 init(Parent) ->
     {ok, Port} = application:get_env(shortwave, port),
-    {ok, Listen} = gen_tcp:listen(Port, [binary, {ip, {127, 0, 0, 1}}, {packet, line}, {active, false}, {reuseaddr, true}]),
+    {ok, Listen} = gen_tcp:listen(Port, [
+        binary, {ip, {127, 0, 0, 1}}, {packet, line}, {active, false}, {reuseaddr, true}
+    ]),
     proc_lib:init_ack(Parent, {ok, self()}),
     accept(Listen).
 

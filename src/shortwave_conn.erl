@@ -54,10 +54,11 @@ handle(#{<<"op">> := <<"hello">>, <<"name">> := Name}, State) ->
             ok = gen_server:stop(Mailbox),
             {failure(name_taken), State}
     end;
-handle(#{<<"op">> := Op}, State)
-  when not is_map_key(name, State) andalso
-       (Op =:= <<"tune">> orelse Op =:= <<"untune">> orelse Op =:= <<"who">> orelse
-        Op =:= <<"send">> orelse Op =:= <<"inbox">>) ->
+handle(#{<<"op">> := Op}, State) when
+    not is_map_key(name, State) andalso
+        (Op =:= <<"tune">> orelse Op =:= <<"untune">> orelse Op =:= <<"who">> orelse
+            Op =:= <<"send">> orelse Op =:= <<"inbox">>)
+->
     {failure(hello_first), State};
 handle(#{<<"op">> := <<"tune">>, <<"channel">> := Channel}, State = #{mailbox := Mailbox}) ->
     ok = pg:join(shortwave, {channel, Channel}, Mailbox),
@@ -66,16 +67,25 @@ handle(#{<<"op">> := <<"untune">>, <<"channel">> := Channel}, State = #{mailbox 
     _ = pg:leave(shortwave, {channel, Channel}, Mailbox),
     {#{ok => true}, State};
 handle(#{<<"op">> := <<"who">>, <<"channel">> := Channel}, State) ->
-    Members = [Member || Member <- pg:get_members(shortwave, {channel, Channel}), connected(Member)],
+    Members = [
+        Member
+     || Member <- pg:get_members(shortwave, {channel, Channel}), connected(Member)
+    ],
     Agents = shortwave_names:names_of(Members),
     {#{ok => true, agents => Agents}, State};
-handle(#{<<"op">> := <<"send">>, <<"type">> := <<"reply">>} = Request, State)
-  when not is_map_key(<<"re">>, Request) ->
+handle(#{<<"op">> := <<"send">>, <<"type">> := <<"reply">>} = Request, State) when
+    not is_map_key(<<"re">>, Request)
+->
     {failure(missing_re), State};
-handle(#{<<"op">> := <<"send">>, <<"channel">> := Channel} = Request, State = #{mailbox := Mailbox}) ->
+handle(
+    #{<<"op">> := <<"send">>, <<"channel">> := Channel} = Request, State = #{mailbox := Mailbox}
+) ->
     Message = message(Request, State),
     Recipients = pg:get_members(shortwave, {channel, Channel}) -- [Mailbox],
-    Full = [Recipient || Recipient <- Recipients, shortwave_mailbox:deliver(Recipient, Message) =:= full],
+    Full = [
+        Recipient
+     || Recipient <- Recipients, shortwave_mailbox:deliver(Recipient, Message) =:= full
+    ],
     {#{ok => true, id => maps:get(id, Message), full => shortwave_names:names_of(Full)}, State};
 handle(#{<<"op">> := <<"send">>, <<"to">> := To} = Request, State) ->
     case shortwave_names:mailbox_of(To) of
@@ -97,7 +107,8 @@ deliver(Recipient, Message = #{id := Id}) ->
 
 claim(Name, Mailbox) ->
     case shortwave_names:claim(Name, Mailbox) of
-        ok -> ok;
+        ok ->
+            ok;
         {taken, Holder} ->
             case connected(Holder) of
                 true -> taken;
@@ -110,9 +121,13 @@ retaken({taken, _Holder}) -> taken.
 
 message(#{<<"type">> := Type, <<"body">> := Body} = Request, #{name := Name}) ->
     Fields = maps:with([<<"channel">>, <<"to">>, <<"re">>], Request),
-    Fields#{id => integer_to_binary(erlang:unique_integer([positive, monotonic])),
-            from => Name, type => Type, body => Body,
-            sent_at => erlang:system_time(millisecond)}.
+    Fields#{
+        id => integer_to_binary(erlang:unique_integer([positive, monotonic])),
+        from => Name,
+        type => Type,
+        body => Body,
+        sent_at => erlang:system_time(millisecond)
+    }.
 
 connected(Mailbox) ->
     try shortwave_mailbox:owner(Mailbox) of
@@ -126,9 +141,14 @@ pong(Owner) ->
     Ref = monitor(process, Owner),
     Owner ! {ping, Ref, self()},
     receive
-        {pong, Ref} -> demonitor(Ref, [flush]), true;
-        {'DOWN', Ref, process, _, _} -> false
-    after 50 -> demonitor(Ref, [flush]), true
+        {pong, Ref} ->
+            demonitor(Ref, [flush]),
+            true;
+        {'DOWN', Ref, process, _, _} ->
+            false
+    after 50 ->
+        demonitor(Ref, [flush]),
+        true
     end.
 
 failure(Code) ->

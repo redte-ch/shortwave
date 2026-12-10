@@ -25,7 +25,8 @@ init(Owner) ->
 handle_call({deliver, Message}, _From, State = #{cap := Cap, owner := Owner}) ->
     Messages = fresh(State),
     case length(Messages) >= Cap of
-        true -> {reply, full, State#{messages := Messages}};
+        true ->
+            {reply, full, State#{messages := Messages}};
         false ->
             Owner ! {delivered, Message},
             {reply, ok, State#{messages := [Message | Messages]}}

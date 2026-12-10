@@ -3,9 +3,11 @@
 -export([main/0]).
 
 -define(PROTOCOL, <<"2025-11-25">>).
--define(INSTRUCTIONS, <<"Events from shortwave arrive as <channel source=\"shortwave\" ...>. "
-                        "Each one rings the bell for a new message in your mailbox: call the inbox tool to read it. "
-                        "Answer a request with the send tool, type reply, re set to the request id.">>).
+-define(INSTRUCTIONS, <<
+    "Events from shortwave arrive as <channel source=\"shortwave\" ...>. "
+    "Each one rings the bell for a new message in your mailbox: call the inbox tool to read it. "
+    "Answer a request with the send tool, type reply, re set to the request id."
+>>).
 
 main() ->
     ok = logger:remove_handler(default),
@@ -66,41 +68,62 @@ hub_down() ->
     tool_result(#{<<"ok">> => false, <<"error">> => <<"hub_down">>}).
 
 tool_result(Response) ->
-    {result, #{content => [#{type => text, text => string:trim(unicode:characters_to_binary(json:format(Response)), trailing)}],
-               isError => maps:get(<<"ok">>, Response) =:= false}}.
+    {result, #{
+        content => [
+            #{
+                type => text,
+                text => string:trim(unicode:characters_to_binary(json:format(Response)), trailing)
+            }
+        ],
+        isError => maps:get(<<"ok">>, Response) =:= false
+    }}.
 
 handle(Message) when not is_map_key(<<"id">>, Message) ->
     noreply;
 handle(#{<<"method">> := <<"initialize">>}) ->
-    {result, #{protocolVersion => ?PROTOCOL,
-               capabilities => #{tools => #{}, experimental => #{'claude/channel' => #{}}},
-               instructions => ?INSTRUCTIONS,
-               serverInfo => #{name => <<"shortwave">>, version => <<"0.1.0">>}}};
+    {result, #{
+        protocolVersion => ?PROTOCOL,
+        capabilities => #{tools => #{}, experimental => #{'claude/channel' => #{}}},
+        instructions => ?INSTRUCTIONS,
+        serverInfo => #{name => <<"shortwave">>, version => <<"0.1.0">>}
+    }};
 handle(#{<<"method">> := <<"tools/list">>}) ->
     {result, #{tools => tools()}}.
 
 tools() ->
     Channel = #{channel => #{type => string, description => <<"Channel name">>}},
-    [tool(tune, <<"Tune into a channel to receive its messages">>, Channel, [channel]),
-     tool(untune, <<"Leave a channel">>, Channel, [channel]),
-     tool(who, <<"List the agents tuned into a channel">>, Channel, [channel]),
-     tool(send, <<"Send a request or a reply to a channel or to one agent">>,
-          Channel#{to => #{type => string, description => <<"Agent name, for a direct message">>},
-                   type => #{type => string, enum => [request, reply]},
-                   re => #{type => string, description => <<"Id of the request this replies to">>},
-                   body => #{type => string}},
-          [type, body]),
-     tool(inbox, <<"Read and empty your mailbox, oldest first">>, #{}, [])].
+    [
+        tool(tune, <<"Tune into a channel to receive its messages">>, Channel, [channel]),
+        tool(untune, <<"Leave a channel">>, Channel, [channel]),
+        tool(who, <<"List the agents tuned into a channel">>, Channel, [channel]),
+        tool(
+            send,
+            <<"Send a request or a reply to a channel or to one agent">>,
+            Channel#{
+                to => #{type => string, description => <<"Agent name, for a direct message">>},
+                type => #{type => string, enum => [request, reply]},
+                re => #{type => string, description => <<"Id of the request this replies to">>},
+                body => #{type => string}
+            },
+            [type, body]
+        ),
+        tool(inbox, <<"Read and empty your mailbox, oldest first">>, #{}, [])
+    ].
 
 tool(Name, Description, Properties, Required) ->
-    #{name => Name, description => Description,
-      inputSchema => #{type => object, properties => Properties, required => Required}}.
+    #{
+        name => Name,
+        description => Description,
+        inputSchema => #{type => object, properties => Properties, required => Required}
+    }.
 
 hub(#{hub := undefined}) ->
     Port = list_to_integer(os:getenv("SHORTWAVE_PORT", "7373")),
     case gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {packet, line}, {active, true}]) of
         {ok, Hub} ->
-            {ok, #{<<"ok">> := true}} = call(Hub, #{op => hello, name => iolist_to_binary(["citizen#", os:getpid()])}),
+            {ok, #{<<"ok">> := true}} = call(Hub, #{
+                op => hello, name => iolist_to_binary(["citizen#", os:getpid()])
+            }),
             {ok, #{<<"ok">> := true}} = call(Hub, #{op => subscribe}),
             {ok, Hub};
         {error, _Reason} ->
@@ -131,19 +154,34 @@ answer(Hub) ->
 
 ring(#{<<"event">> := <<"message">>, <<"message">> := Message}) ->
     #{<<"from">> := From, <<"type">> := Type, <<"id">> := Id} = Message,
-    Where = case Message of
-                #{<<"channel">> := Channel} -> <<" on ", Channel/binary>>;
-                #{} -> <<" to you">>
-            end,
-    Content = <<"New ", Type/binary, " from ", From/binary, Where/binary, " (id ", Id/binary,
-                "). Call the inbox tool to read it.">>,
-    Meta = maps:with([<<"from">>, <<"type">>, <<"id">>, <<"channel">>, <<"to">>, <<"re">>], Message),
-    io:put_chars(standard_io, [json:encode(#{jsonrpc => <<"2.0">>, method => <<"notifications/claude/channel">>,
-                                             params => #{content => Content, meta => Meta}}), $\n]).
+    Where =
+        case Message of
+            #{<<"channel">> := Channel} -> <<" on ", Channel/binary>>;
+            #{} -> <<" to you">>
+        end,
+    Content =
+        <<"New ", Type/binary, " from ", From/binary, Where/binary, " (id ", Id/binary,
+            "). Call the inbox tool to read it.">>,
+    Meta = maps:with(
+        [<<"from">>, <<"type">>, <<"id">>, <<"channel">>, <<"to">>, <<"re">>], Message
+    ),
+    io:put_chars(standard_io, [
+        json:encode(#{
+            jsonrpc => <<"2.0">>,
+            method => <<"notifications/claude/channel">>,
+            params => #{content => Content, meta => Meta}
+        }),
+        $\n
+    ]).
 
 reply(_Message, noreply) ->
     ok;
 reply(#{<<"id">> := Id}, {error, Code, Text}) ->
-    io:put_chars(standard_io, [json:encode(#{jsonrpc => <<"2.0">>, id => Id, error => #{code => Code, message => Text}}), $\n]);
+    io:put_chars(standard_io, [
+        json:encode(#{jsonrpc => <<"2.0">>, id => Id, error => #{code => Code, message => Text}}),
+        $\n
+    ]);
 reply(#{<<"id">> := Id}, {result, Result}) ->
-    io:put_chars(standard_io, [json:encode(#{jsonrpc => <<"2.0">>, id => Id, result => Result}), $\n]).
+    io:put_chars(standard_io, [
+        json:encode(#{jsonrpc => <<"2.0">>, id => Id, result => Result}), $\n
+    ]).
