@@ -24,7 +24,9 @@ loop(State) ->
 handle(#{<<"method">> := <<"tools/call">>, <<"params">> := #{<<"name">> := Name} = Params}, State) ->
     Hub = hub(State),
     Response = call(Hub, (maps:get(<<"arguments">>, Params, #{}))#{<<"op">> => Name}),
-    {{result, #{content => [#{type => text, text => unicode:characters_to_binary(json:format(Response))}]}}, State#{hub := Hub}};
+    {{result, #{content => [#{type => text, text => unicode:characters_to_binary(json:format(Response))}],
+                isError => maps:get(<<"ok">>, Response) =:= false}},
+     State#{hub := Hub}};
 handle(Message, State) ->
     {handle(Message), State}.
 
