@@ -26,7 +26,8 @@
     a_second_hello_is_refused/1,
     expired_messages_do_not_count_towards_the_cap/1,
     a_subscribed_agent_gets_an_event_per_message/1,
-    an_unsubscribed_agent_gets_no_event/1
+    an_unsubscribed_agent_gets_no_event/1,
+    a_send_without_a_body_is_refused_and_the_connection_stays_open/1
 ]).
 
 -define(PORT, 7374).
@@ -55,7 +56,8 @@ all() ->
         a_second_hello_is_refused,
         expired_messages_do_not_count_towards_the_cap,
         a_subscribed_agent_gets_an_event_per_message,
-        an_unsubscribed_agent_gets_no_event
+        an_unsubscribed_agent_gets_no_event,
+        a_send_without_a_body_is_refused_and_the_connection_stays_open
     ].
 
 init_per_testcase(Case, Config) ->
@@ -199,6 +201,14 @@ a_reply_without_re_is_refused(_Config) ->
         #{<<"ok">> => false, <<"error">> => <<"missing_re">>},
         call(Alpha, #{op => send, to => <<"beta">>, type => reply, body => <<"pong">>})
     ).
+
+a_send_without_a_body_is_refused_and_the_connection_stays_open(_Config) ->
+    Alpha = hello(<<"alpha">>),
+    ?assertEqual(
+        #{<<"ok">> => false, <<"error">> => <<"missing_body">>},
+        call(Alpha, #{op => send, channel => <<"ops">>, type => request})
+    ),
+    ?assertEqual(#{<<"ok">> => true}, call(Alpha, #{op => tune, channel => <<"ops">>})).
 
 inbox_returns_oldest_first_and_empties(_Config) ->
     Alpha = hello(<<"alpha">>),

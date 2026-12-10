@@ -73,6 +73,8 @@ handle(#{<<"op">> := <<"who">>, <<"channel">> := Channel}, State) ->
     ],
     Agents = shortwave_names:names_of(Members),
     {#{ok => true, agents => Agents}, State};
+handle(#{<<"op">> := <<"send">>} = Request, State) when not is_map_key(<<"body">>, Request) ->
+    {failure(missing_body), State};
 handle(#{<<"op">> := <<"send">>, <<"type">> := <<"reply">>} = Request, State) when
     not is_map_key(<<"re">>, Request)
 ->
