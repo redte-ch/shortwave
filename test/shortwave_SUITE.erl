@@ -22,7 +22,9 @@
          a_direct_send_to_an_unknown_agent_is_refused/1,
          every_op_before_hello_is_refused/1,
          a_second_hello_is_refused/1,
-         expired_messages_do_not_count_towards_the_cap/1]).
+         expired_messages_do_not_count_towards_the_cap/1,
+         a_subscribed_agent_gets_an_event_per_message/1,
+         an_unsubscribed_agent_gets_no_event/1]).
 
 -define(PORT, 7374).
 
@@ -46,7 +48,9 @@ all() ->
      a_direct_send_to_an_unknown_agent_is_refused,
      every_op_before_hello_is_refused,
      a_second_hello_is_refused,
-     expired_messages_do_not_count_towards_the_cap].
+     expired_messages_do_not_count_towards_the_cap,
+     a_subscribed_agent_gets_an_event_per_message,
+     an_unsubscribed_agent_gets_no_event].
 
 init_per_testcase(Case, Config) ->
     _ = application:load(shortwave),
@@ -226,6 +230,23 @@ expired_messages_do_not_count_towards_the_cap(_Config) ->
     #{<<"ok">> := true, <<"messages">> := Messages} = call(Beta, #{op => inbox}),
     ?assertEqual([<<"new">>], [maps:get(<<"body">>, Message) || Message <- Messages]).
 
+a_subscribed_agent_gets_an_event_per_message(_Config) ->
+    Alpha = hello(<<"alpha">>),
+    Beta = hello(<<"beta">>),
+    ?assertEqual(#{<<"ok">> => true}, call(Beta, #{op => subscribe})),
+    #{<<"ok">> := true, <<"id">> := Id} =
+        call(Alpha, #{op => send, to => <<"beta">>, type => request, body => <<"ping">>}),
+    #{<<"event">> := <<"message">>, <<"message">> := Message} = next_line(Beta),
+    ?assertEqual(#{<<"id">> => Id, <<"from">> => <<"alpha">>, <<"to">> => <<"beta">>,
+                   <<"type">> => <<"request">>, <<"body">> => <<"ping">>},
+                 maps:remove(<<"sent_at">>, Message)).
+
+an_unsubscribed_agent_gets_no_event(_Config) ->
+    Alpha = hello(<<"alpha">>),
+    Beta = hello(<<"beta">>),
+    #{<<"ok">> := true} = call(Alpha, #{op => send, to => <<"beta">>, type => request, body => <<"ping">>}),
+    ?assertEqual({error, timeout}, gen_tcp:recv(Beta, 0, 200)).
+
 tuned(Name, Channel) ->
     Socket = hello(Name),
     #{<<"ok">> := true} = call(Socket, #{op => tune, channel => Channel}),
@@ -242,6 +263,10 @@ connect() ->
 
 call(Socket, Request) ->
     raw(Socket, json:encode(Request)).
+
+next_line(Socket) ->
+    {ok, Line} = gen_tcp:recv(Socket, 0, 1000),
+    json:decode(string:trim(Line)).
 
 raw(Socket, Bytes) ->
     ok = gen_tcp:send(Socket, [Bytes, $\n]),

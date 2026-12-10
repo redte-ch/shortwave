@@ -22,6 +22,11 @@ handle_info({tcp, Socket, Line}, State = #{socket := Socket}) ->
     ok = gen_tcp:send(Socket, [json:encode(Response), $\n]),
     ok = inet:setopts(Socket, [{active, once}]),
     {noreply, State1};
+handle_info({delivered, Message}, State = #{socket := Socket, subscribed := true}) ->
+    ok = gen_tcp:send(Socket, [json:encode(#{event => message, message => Message}), $\n]),
+    {noreply, State};
+handle_info({delivered, _Message}, State) ->
+    {noreply, State};
 handle_info({ping, Ref, From}, State) ->
     From ! {pong, Ref},
     {noreply, State};
@@ -77,6 +82,8 @@ handle(#{<<"op">> := <<"send">>, <<"to">> := To} = Request, State) ->
         {ok, Recipient} -> {deliver(Recipient, message(Request, State)), State};
         error -> {failure(unknown_agent), State}
     end;
+handle(#{<<"op">> := <<"subscribe">>}, State) ->
+    {#{ok => true}, State#{subscribed => true}};
 handle(#{<<"op">> := <<"inbox">>}, State = #{mailbox := Mailbox}) ->
     {#{ok => true, messages => shortwave_mailbox:drain(Mailbox)}, State};
 handle(_Request, State) ->

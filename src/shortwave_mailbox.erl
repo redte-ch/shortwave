@@ -22,11 +22,13 @@ init(Owner) ->
     {ok, Cap} = application:get_env(shortwave, cap),
     {ok, #{owner => Owner, ttl_ms => Ttl, cap => Cap, messages => []}}.
 
-handle_call({deliver, Message}, _From, State = #{cap := Cap}) ->
+handle_call({deliver, Message}, _From, State = #{cap := Cap, owner := Owner}) ->
     Messages = fresh(State),
     case length(Messages) >= Cap of
         true -> {reply, full, State#{messages := Messages}};
-        false -> {reply, ok, State#{messages := [Message | Messages]}}
+        false ->
+            Owner ! {delivered, Message},
+            {reply, ok, State#{messages := [Message | Messages]}}
     end;
 handle_call(drain, _From, State) ->
     {reply, lists:reverse(fresh(State)), State#{messages := []}};
