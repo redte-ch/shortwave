@@ -17,7 +17,7 @@ jobs:
         with:
           version-file: .tool-versions
           version-type: strict
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/rebar3
           key: rebar3-${{ runner.os }}-${{ hashFiles('.tool-versions', 'rebar.lock') }}
