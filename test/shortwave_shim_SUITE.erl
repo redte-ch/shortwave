@@ -4,13 +4,15 @@
 
 -export([all/0, init_per_testcase/2, end_per_testcase/2]).
 -export([initialize_announces_shortwave/1,
-         tools_list_offers_the_hub_ops/1]).
+         tools_list_offers_the_hub_ops/1,
+         the_shim_joins_as_a_citizen/1]).
 
 -define(PORT, 7375).
 
 all() ->
     [initialize_announces_shortwave,
-     tools_list_offers_the_hub_ops].
+     tools_list_offers_the_hub_ops,
+     the_shim_joins_as_a_citizen].
 
 init_per_testcase(_Case, Config) ->
     _ = application:load(shortwave),
@@ -46,6 +48,19 @@ tools_list_offers_the_hub_ops(_Config) ->
                  lists:sort([Name || #{<<"name">> := Name} <- Tools])),
     ?assertEqual(lists:duplicate(5, <<"object">>),
                  [Type || #{<<"inputSchema">> := #{<<"type">> := Type}} <- Tools]).
+
+tool(Shim, Id, Name, Arguments) ->
+    #{<<"result">> := Result} = rpc(Shim, Id, <<"tools/call">>, #{name => Name, arguments => Arguments}),
+    Result.
+
+text(#{<<"content">> := [#{<<"type">> := <<"text">>, <<"text">> := Text}]}) ->
+    json:decode(Text).
+
+the_shim_joins_as_a_citizen(_Config) ->
+    Shim = ready(),
+    #{<<"ok">> := true} = text(tool(Shim, 1, tune, #{channel => <<"ops">>})),
+    #{<<"ok">> := true, <<"agents">> := [Name]} = text(tool(Shim, 2, who, #{channel => <<"ops">>})),
+    ?assertMatch({match, _}, re:run(Name, <<"^citizen#[0-9]+$">>)).
 
 shim() ->
     Ebin = filename:dirname(code:which(shortwave_app)),

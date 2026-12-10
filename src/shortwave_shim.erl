@@ -8,17 +8,25 @@ main() ->
     ok = logger:remove_handler(default),
     ok = logger:add_handler(default, logger_std_h, #{config => #{type => standard_error}}),
     ok = io:setopts(standard_io, [binary]),
-    loop().
+    loop(#{hub => undefined}).
 
-loop() ->
+loop(State) ->
     case io:get_line(standard_io, "") of
         eof ->
             halt(0);
         Line ->
             Message = json:decode(string:trim(Line)),
-            reply(Message, handle(Message)),
-            loop()
+            {Reply, State1} = handle(Message, State),
+            reply(Message, Reply),
+            loop(State1)
     end.
+
+handle(#{<<"method">> := <<"tools/call">>, <<"params">> := #{<<"name">> := Name} = Params}, State) ->
+    Hub = hub(State),
+    Response = call(Hub, (maps:get(<<"arguments">>, Params, #{}))#{<<"op">> => Name}),
+    {{result, #{content => [#{type => text, text => unicode:characters_to_binary(json:format(Response))}]}}, State#{hub := Hub}};
+handle(Message, State) ->
+    {handle(Message), State}.
 
 handle(Message) when not is_map_key(<<"id">>, Message) ->
     noreply;
@@ -45,6 +53,19 @@ tools() ->
 tool(Name, Description, Properties, Required) ->
     #{name => Name, description => Description,
       inputSchema => #{type => object, properties => Properties, required => Required}}.
+
+hub(#{hub := undefined}) ->
+    Port = list_to_integer(os:getenv("SHORTWAVE_PORT", "7373")),
+    {ok, Hub} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {packet, line}, {active, false}]),
+    #{<<"ok">> := true} = call(Hub, #{op => hello, name => iolist_to_binary(["citizen#", os:getpid()])}),
+    Hub;
+hub(#{hub := Hub}) ->
+    Hub.
+
+call(Hub, Request) ->
+    ok = gen_tcp:send(Hub, [json:encode(Request), $\n]),
+    {ok, Line} = gen_tcp:recv(Hub, 0),
+    json:decode(string:trim(Line)).
 
 reply(_Message, noreply) ->
     ok;
