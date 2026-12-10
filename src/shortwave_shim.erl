@@ -22,13 +22,19 @@ loop(State) ->
     end.
 
 handle(#{<<"method">> := <<"tools/call">>, <<"params">> := #{<<"name">> := Name} = Params}, State) ->
+    case lists:member(Name, [atom_to_binary(Tool) || #{name := Tool} <- tools()]) of
+        true -> call_tool(Name, Params, State);
+        false -> {{error, -32602, <<"Unknown tool: ", Name/binary>>}, State}
+    end;
+handle(Message, State) ->
+    {handle(Message), State}.
+
+call_tool(Name, Params, State) ->
     Hub = hub(State),
     Response = call(Hub, (maps:get(<<"arguments">>, Params, #{}))#{<<"op">> => Name}),
     {{result, #{content => [#{type => text, text => unicode:characters_to_binary(json:format(Response))}],
                 isError => maps:get(<<"ok">>, Response) =:= false}},
-     State#{hub := Hub}};
-handle(Message, State) ->
-    {handle(Message), State}.
+     State#{hub := Hub}}.
 
 handle(Message) when not is_map_key(<<"id">>, Message) ->
     noreply;
@@ -71,5 +77,7 @@ call(Hub, Request) ->
 
 reply(_Message, noreply) ->
     ok;
+reply(#{<<"id">> := Id}, {error, Code, Text}) ->
+    io:put_chars(standard_io, [json:encode(#{jsonrpc => <<"2.0">>, id => Id, error => #{code => Code, message => Text}}), $\n]);
 reply(#{<<"id">> := Id}, {result, Result}) ->
     io:put_chars(standard_io, [json:encode(#{jsonrpc => <<"2.0">>, id => Id, result => Result}), $\n]).

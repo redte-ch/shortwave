@@ -7,7 +7,8 @@
          tools_list_offers_the_hub_ops/1,
          the_shim_joins_as_a_citizen/1,
          two_shims_exchange_a_request_and_a_reply/1,
-         a_hub_error_is_a_tool_error/1]).
+         a_hub_error_is_a_tool_error/1,
+         an_unknown_tool_is_a_protocol_error/1]).
 
 -define(PORT, 7375).
 
@@ -16,7 +17,8 @@ all() ->
      tools_list_offers_the_hub_ops,
      the_shim_joins_as_a_citizen,
      two_shims_exchange_a_request_and_a_reply,
-     a_hub_error_is_a_tool_error].
+     a_hub_error_is_a_tool_error,
+     an_unknown_tool_is_a_protocol_error].
 
 init_per_testcase(_Case, Config) ->
     _ = application:load(shortwave),
@@ -86,6 +88,10 @@ a_hub_error_is_a_tool_error(_Config) ->
     Result = tool(ready(), 1, send, #{to => <<"nobody">>, type => request, body => <<"ping">>}),
     ?assertEqual(true, maps:get(<<"isError">>, Result, false)),
     ?assertEqual(#{<<"ok">> => false, <<"error">> => <<"unknown_agent">>}, text(Result)).
+
+an_unknown_tool_is_a_protocol_error(_Config) ->
+    #{<<"error">> := Error} = rpc(ready(), 1, <<"tools/call">>, #{name => dance, arguments => #{}}),
+    ?assertEqual(-32602, maps:get(<<"code">>, Error)).
 
 shim() ->
     Ebin = filename:dirname(code:which(shortwave_app)),
