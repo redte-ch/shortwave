@@ -11,7 +11,8 @@
          an_unknown_tool_is_a_protocol_error/1,
          a_call_with_no_hub_reports_hub_down/1,
          a_hub_that_goes_away_reports_hub_down_then_recovers/1,
-         tool_results_are_pretty_json/1]).
+         tool_results_are_pretty_json/1,
+         initialize_declares_the_channel/1]).
 
 -define(PORT, 7375).
 
@@ -24,7 +25,8 @@ all() ->
      an_unknown_tool_is_a_protocol_error,
      a_call_with_no_hub_reports_hub_down,
      a_hub_that_goes_away_reports_hub_down_then_recovers,
-     tool_results_are_pretty_json].
+     tool_results_are_pretty_json,
+     initialize_declares_the_channel].
 
 init_per_testcase(_Case, Config) ->
     _ = application:load(shortwave),
@@ -119,6 +121,14 @@ a_hub_that_goes_away_reports_hub_down_then_recovers(_Config) ->
 tool_results_are_pretty_json(_Config) ->
     #{<<"content">> := [#{<<"text">> := Text}]} = tool(ready(), 1, who, #{channel => <<"ops">>}),
     ?assertEqual(<<"{\n  \"agents\": [],\n  \"ok\": true\n}">>, Text).
+
+initialize_declares_the_channel(_Config) ->
+    #{<<"result">> := Result} = rpc(shim(), 1, <<"initialize">>, #{protocolVersion => <<"2025-11-25">>,
+                                                                  capabilities => #{},
+                                                                  clientInfo => #{name => <<"test">>, version => <<"0">>}}),
+    ?assertMatch(#{<<"capabilities">> := #{<<"experimental">> := #{<<"claude/channel">> := #{}}},
+                   <<"instructions">> := <<_, _/binary>>},
+                 Result).
 
 shim() ->
     shim(?PORT).

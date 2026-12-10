@@ -3,6 +3,9 @@
 -export([main/0]).
 
 -define(PROTOCOL, <<"2025-11-25">>).
+-define(INSTRUCTIONS, <<"Events from shortwave arrive as <channel source=\"shortwave\" ...>. "
+                        "Each one rings the bell for a new message in your mailbox: call the inbox tool to read it. "
+                        "Answer a request with the send tool, type reply, re set to the request id.">>).
 
 main() ->
     ok = logger:remove_handler(default),
@@ -54,7 +57,8 @@ handle(Message) when not is_map_key(<<"id">>, Message) ->
     noreply;
 handle(#{<<"method">> := <<"initialize">>}) ->
     {result, #{protocolVersion => ?PROTOCOL,
-               capabilities => #{tools => #{}},
+               capabilities => #{tools => #{}, experimental => #{'claude/channel' => #{}}},
+               instructions => ?INSTRUCTIONS,
                serverInfo => #{name => <<"shortwave">>, version => <<"0.1.0">>}}};
 handle(#{<<"method">> := <<"tools/list">>}) ->
     {result, #{tools => tools()}}.
