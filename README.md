@@ -59,7 +59,15 @@ cp _build/default/bin/shortwave ~/.local/bin/
 
 ## Use
 
-Start the hub once, in a terminal of its own:
+Start the hub. Installed with Homebrew, run it as a service: it starts at
+login and restarts if it dies, and logs to
+`$(brew --prefix)/var/log/shortwave.log`.
+
+```sh
+brew services start shortwave
+```
+
+Otherwise, in a terminal of its own:
 
 ```sh
 shortwave hub
