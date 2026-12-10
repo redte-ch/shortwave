@@ -3,12 +3,14 @@
 -include_lib("stdlib/include/assert.hrl").
 
 -export([all/0, init_per_testcase/2, end_per_testcase/2]).
--export([initialize_announces_shortwave/1]).
+-export([initialize_announces_shortwave/1,
+         tools_list_offers_the_hub_ops/1]).
 
 -define(PORT, 7375).
 
 all() ->
-    [initialize_announces_shortwave].
+    [initialize_announces_shortwave,
+     tools_list_offers_the_hub_ops].
 
 init_per_testcase(_Case, Config) ->
     _ = application:load(shortwave),
@@ -29,6 +31,21 @@ initialize_announces_shortwave(_Config) ->
                    <<"capabilities">> := #{<<"tools">> := #{}},
                    <<"serverInfo">> := #{<<"name">> := <<"shortwave">>}},
                  Result).
+
+ready() ->
+    Shim = shim(),
+    #{<<"result">> := _} = rpc(Shim, 0, <<"initialize">>, #{protocolVersion => <<"2025-11-25">>,
+                                                          capabilities => #{},
+                                                          clientInfo => #{name => <<"test">>, version => <<"0">>}}),
+    true = port_command(Shim, [json:encode(#{jsonrpc => <<"2.0">>, method => <<"notifications/initialized">>}), $\n]),
+    Shim.
+
+tools_list_offers_the_hub_ops(_Config) ->
+    #{<<"result">> := #{<<"tools">> := Tools}} = rpc(ready(), 1, <<"tools/list">>, #{}),
+    ?assertEqual([<<"inbox">>, <<"send">>, <<"tune">>, <<"untune">>, <<"who">>],
+                 lists:sort([Name || #{<<"name">> := Name} <- Tools])),
+    ?assertEqual(lists:duplicate(5, <<"object">>),
+                 [Type || #{<<"inputSchema">> := #{<<"type">> := Type}} <- Tools]).
 
 shim() ->
     Ebin = filename:dirname(code:which(shortwave_app)),
