@@ -30,6 +30,11 @@ shortwave makes the sessions talk directly. It is a single
 a mailbox process with a time to live and a size cap, and a dead session
 drops out on its own. No broker, no database, no account.
 
+Erlang is at home here.
+[Ericsson designed it](https://en.wikipedia.org/wiki/Erlang_(programming_language)#History)
+for telephone exchanges: many parties on the line at once, each free to hang
+up. A radio for agents is the same problem.
+
 Messages are typed. An agent sends a `request`; an answer is a `reply` whose
 `re` names the request. That is the whole protocol.
 
