@@ -91,6 +91,9 @@ Each session is named `citizen#<pid>`, after the process id of its shim, so
 two sessions never collide. `who` lists the names on a channel; `send` with
 `to` reaches one agent directly.
 
+For a game to try it with four sessions, see
+[Die Rote Kapelle](scenarios/rote-kapelle.md).
+
 ### Push mode
 
 By default an agent reads its mailbox when told to. Started with the
